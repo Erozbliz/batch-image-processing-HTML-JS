@@ -21,6 +21,7 @@ const Settings = {
     pHd:         { format: 'image/jpeg', quality: 85, targetKB: 0,   resizeMode: 'fit',  resizeW: 1920, resizeH: 1080, noUpscale: true, anonymize: true, renameOn: false },
     p4k:         { format: 'image/jpeg', quality: 90, targetKB: 0,   resizeMode: 'fit',  resizeW: 3840, resizeH: 3840, noUpscale: true, anonymize: true, renameOn: false },
     pThumb:      { format: 'image/jpeg', quality: 78, targetKB: 0,   resizeMode: 'fit',  resizeW: 400,  resizeH: 400,  noUpscale: true, anonymize: true, renameOn: false },
+    pAiUpscale:  { format: 'image/jpeg', quality: 90, targetKB: 0,   resizeMode: 'none', aiUpscale: true, anonymize: true, renameOn: false },
     pAnon:       { format: 'same',       quality: 92, targetKB: 0,   resizeMode: 'none', anonymize: true,  renameOn: false, sigOn: false },
     pAnonRename: { format: 'same',       quality: 92, targetKB: 0,   resizeMode: 'none', anonymize: true,  renameOn: true,  renamePattern: 'photo_{n:3}', renameStart: 1, sigOn: false },
     pArchive:    { format: 'image/png',  quality: 100, targetKB: 0,  resizeMode: 'none', anonymize: false, renameOn: false, sigOn: false },
@@ -51,7 +52,7 @@ const Settings = {
     for (const el of this.form.elements) {
       if (!el.name || !(el.name in obj)) continue;
       const v = obj[el.name];
-      if (el.type === 'checkbox') el.checked = !!v;
+      if (el.type === 'checkbox') el.checked = el.disabled ? false : !!v;
       else if (el.type === 'radio') el.checked = (el.value === String(v));
       else if (el.tagName === 'SELECT') {
         if ([...el.options].some((o) => o.value === String(v) && !o.disabled)) el.value = String(v);

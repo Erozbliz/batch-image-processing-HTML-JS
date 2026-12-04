@@ -393,6 +393,134 @@
       },
     },
     {
+      name: 'Agrandissement IA (WebSR) : calcul des tailles et détection shouldUpscale',
+      async fn() {
+        const eng = imageEngine(null);
+        assertEq(AiUpscaler.shouldUpscale(200, 100, baseOpts({ aiUpscale: false, resizeMode: 'none' })), false);
+        assertEq(AiUpscaler.shouldUpscale(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'none' })), true);
+        assertEq(AiUpscaler.shouldUpscale(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'width', resizeW: 300 })), true);
+        assertEq(AiUpscaler.shouldUpscale(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'width', resizeW: 100 })), false);
+        assertEq(AiUpscaler.shouldUpscale(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'fit', resizeW: 1920, resizeH: 1080 })), true);
+        assertEq(AiUpscaler.shouldUpscale(4000, 3000, baseOpts({ aiUpscale: true, resizeMode: 'fit', resizeW: 1920, resizeH: 1080 })), false);
+        assertEq(AiUpscaler.shouldUpscale(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'percent', resizePct: 50 })), false);
+        assertEq(AiUpscaler.shouldUpscale(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'percent', resizePct: 200 })), true);
+
+        // computeSize avec aiUpscale
+        assertEq(JSON.stringify(eng.computeSize(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'none' }))), '{"w":400,"h":200}');
+        assertEq(JSON.stringify(eng.computeSize(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'width', resizeW: 300, noUpscale: true }))), '{"w":300,"h":150}');
+        assertEq(JSON.stringify(eng.computeSize(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'width', resizeW: 800, noUpscale: true }))), '{"w":400,"h":200}');
+        assertEq(JSON.stringify(eng.computeSize(200, 100, baseOpts({ aiUpscale: true, resizeMode: 'width', resizeW: 800, noUpscale: false }))), '{"w":800,"h":400}');
+      },
+    },
+    {
+      name: 'Agrandissement IA (WebSR) : rendu ×2 réel, orientation, transparence et EXIF',
+      async fn() {
+        const cap = await AiUpscaler.detect();
+        assert(cap.available, 'Aucun backend GPU (WebGPU / WebGL2) disponible pour WebSR');
+
+        // 1. Image bicolore 64x48 (haut rouge, bas bleu) → vérifie ×2 et l'absence d'inversion Y
+        const c = new OffscreenCanvas(64, 48);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#e03030';
+        ctx.fillRect(0, 0, 64, 24);
+        ctx.fillStyle = '#3050e0';
+        ctx.fillRect(0, 24, 64, 24);
+        const biBlob = await c.convertToBlob({ type: 'image/png' });
+        const biFile = new File([biBlob], 'bicolor.png', { type: 'image/png' });
+
+        const opts = baseOpts({ aiUpscale: true, resizeMode: 'none', quality: 95 });
+        const pre = await AiUpscaler.prepareFile(biFile, opts, 'image/png');
+        assert(pre && pre.aiUsed && pre.bitmap, 'WebSR devrait avoir agrandi l\'image');
+
+        const pool = await new WorkerPool(1).init();
+        try {
+          const res = await pool.runOne({ id: 901, file: biFile, opts, outType: 'image/png', preDecoded: pre });
+          assert(res && res.ok, 'Échec pipeline worker après WebSR : ' + (res && res.error));
+          assertEq(res.srcW, 64, 'srcW');
+          assertEq(res.srcH, 48, 'srcH');
+          assertEq(res.w, 128, 'Largeur ×2');
+          assertEq(res.h, 96, 'Hauteur ×2');
+          assertEq(res.aiUsed, true, 'aiUsed');
+
+          const topPx = await readPixel(res.blob, 64, 16);
+          assert(topPx[0] > 160 && topPx[2] < 90, `Haut rouge attendu, obtenu (${topPx[0]},${topPx[1]},${topPx[2]})`);
+          const botPx = await readPixel(res.blob, 64, 80);
+          assert(botPx[2] > 160 && botPx[0] < 90, `Bas bleu attendu, obtenu (${botPx[0]},${botPx[1]},${botPx[2]})`);
+        } finally {
+          pool.destroy();
+        }
+
+        // 2. Transparence PNG préservée
+        const eng = imageEngine(null);
+        const tc = new OffscreenCanvas(64, 64);
+        const tctx = tc.getContext('2d');
+        tctx.clearRect(0, 0, 64, 64);
+        tctx.fillStyle = '#20d040';
+        tctx.fillRect(32, 32, 32, 32);
+        const tFile = new File([await tc.convertToBlob({ type: 'image/png' })], 'alpha.png', { type: 'image/png' });
+        const preAlpha = await AiUpscaler.prepareFile(tFile, opts, 'image/png');
+        const rAlpha = await eng.processImage(tFile, opts, 'image/png', preAlpha);
+        assertEq(rAlpha.w, 128, 'Largeur alpha ×2');
+        assertEq(rAlpha.h, 128, 'Hauteur alpha ×2');
+        const trPx = await readPixel(rAlpha.blob, 10, 10);
+        assertEq(trPx[3], 0, 'Zone transparente doit rester alpha=0');
+        const opPx = await readPixel(rAlpha.blob, 110, 110);
+        assert(opPx[1] > 160 && opPx[3] > 240, `Zone opaque verte attendue, obtenu (${opPx[0]},${opPx[1]},${opPx[2]},${opPx[3]})`);
+
+        // 3. Conservation EXIF avec anonymize=false + AI ×2 (Orientation=6 pivote 64×48 → 48×64 → ×2 = 96×128)
+        const cleanJpg = await makeTestImage(64, 48, 'solid', 'image/jpeg');
+        const withExif = await injectFakeExif(cleanJpg, 6);
+        const exifOpts = baseOpts({ aiUpscale: true, resizeMode: 'none', anonymize: false });
+        const preExif = await AiUpscaler.prepareFile(withExif, exifOpts, 'image/jpeg');
+        const rExif = await eng.processImage(withExif, exifOpts, 'image/jpeg', preExif);
+        assertEq(rExif.w, 96, 'Largeur EXIF ×2 (pivoté Orientation=6)');
+        assertEq(rExif.h, 128, 'Hauteur EXIF ×2 (pivoté Orientation=6)');
+        const bExif = new Uint8Array(await rExif.blob.arrayBuffer());
+        const meta = inspectJpegMetadata(bExif);
+        assert(meta.hasApp1 && meta.hasExifText, 'EXIF/GPS non conservé après WebSR');
+        const idxExif = new TextDecoder('latin1').decode(bExif).indexOf('Exif\0\0');
+        assertEq(readTiffOrientation(bExif.subarray(idxExif + 6)), 1, 'Orientation EXIF remise à 1 après WebSR');
+      },
+    },
+    {
+      name: 'Agrandissement IA (WebSR) : repli WebGL2 (@websr/webgl) ×2 et orientation',
+      async fn() {
+        await AiUpscaler.destroy();
+        let engGl = null;
+        try {
+          engGl = await AiUpscaler.ensureReady('webgl');
+        } catch (e) {
+          // Si WebGL2 float n'est pas disponible sur cet appareil, on passe si WebGPU l'était
+          const cap = await AiUpscaler.detect();
+          assert(cap.available, 'Ni WebGPU ni WebGL2 disponible');
+          return;
+        }
+        assertEq(engGl.backend, 'webgl', 'Backend WebGL2 attendu');
+
+        const c = new OffscreenCanvas(48, 36);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#e03030';
+        ctx.fillRect(0, 0, 48, 18);
+        ctx.fillStyle = '#3050e0';
+        ctx.fillRect(0, 18, 48, 18);
+        const f = new File([await c.convertToBlob({ type: 'image/png' })], 'gl.png', { type: 'image/png' });
+
+        const opts = baseOpts({ aiUpscale: true, resizeMode: 'none' });
+        const pre = await AiUpscaler.prepareFile(f, opts, 'image/png');
+        assert(pre && pre.aiUsed && pre.aiBackend === 'webgl', 'Rendu WebGL2 attendu');
+        const eng = imageEngine(null);
+        const res = await eng.processImage(f, opts, 'image/png', pre);
+        assertEq(res.w, 96, 'Largeur WebGL2 ×2');
+        assertEq(res.h, 72, 'Hauteur WebGL2 ×2');
+
+        const topPx = await readPixel(res.blob, 48, 12);
+        assert(topPx[0] > 160 && topPx[2] < 90, `WebGL2 haut rouge attendu, obtenu (${topPx[0]},${topPx[1]},${topPx[2]})`);
+        const botPx = await readPixel(res.blob, 48, 60);
+        assert(botPx[2] > 160 && botPx[0] < 90, `WebGL2 bas bleu attendu, obtenu (${botPx[0]},${botPx[1]},${botPx[2]})`);
+        await AiUpscaler.destroy();
+      },
+    },
+    {
       name: 'Traductions i18n : toutes les clés présentes en FR, ES et EN',
       async fn() {
         const frKeys = Object.keys(I18N.fr).sort();

@@ -188,6 +188,14 @@
           <label class="check" id="grp-noup"><input type="checkbox" name="noUpscale" checked> <span data-i18n="noUpscale">Ne jamais agrandir</span></label>
         </details>
 
+        <!-- Agrandissement IA (WebSR — progressif et optionnel) -->
+        <details class="panel" id="panelAi">
+          <summary data-i18n="secAi">Agrandissement IA (×2)</summary>
+          <label class="check"><input type="checkbox" id="f-aiUpscale" name="aiUpscale"> <span data-i18n="aiUpscaleOn">Activer l'agrandissement IA ×2 (WebSR)</span></label>
+          <p id="aiBackendInfo" class="note small" data-i18n="aiStatusChecking">Détection du GPU…</p>
+          <p class="muted small" data-i18n="aiHint">Améliore la netteté lors d'un agrandissement (×2 par défaut si aucun redimensionnement n'est actif ; ignoré automatiquement si l'image est réduite).</p>
+        </details>
+
         <!-- Anonymisation -->
         <details class="panel" open>
           <summary data-i18n="secAnon">Anonymisation</summary>
@@ -370,6 +378,7 @@
   <script src="js/rename.js"></script>
   <script src="js/output.js"></script>
   <script src="js/settings.js"></script>
+  <script src="js/ai-upscale.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

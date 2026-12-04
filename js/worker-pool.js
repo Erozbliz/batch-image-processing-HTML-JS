@@ -73,15 +73,23 @@ class WorkerPool {
         this.pending[i] = null;
         resolve({ id: job.id, ok: false, error: e.message || 'Worker error' });
       };
-      w.postMessage({ type: 'job', id: job.id, file: job.file, opts: job.opts, outType: job.outType });
+      const msg = { type: 'job', id: job.id, file: job.file, opts: job.opts, outType: job.outType };
+      if (job.preDecoded) {
+        msg.preDecoded = job.preDecoded;
+        const xfer = job.preDecoded.bitmap ? [job.preDecoded.bitmap] : [];
+        w.postMessage(msg, xfer);
+      } else {
+        w.postMessage(msg);
+      }
     });
   }
 
   /**
    * Traite toutes les tâches. onResult(job, result) est attendu (await) avant
    * que le worker ne reprenne une tâche : contre-pression si l'écriture est lente.
+   * prepareJob(job) optionnel (ex. pré-traitement GPU WebSR sérialisé).
    */
-  async run(jobs, onResult) {
+  async run(jobs, onResult, prepareJob, maxConcurrency) {
     this.cancelled = false;
     let next = 0;
 
@@ -89,9 +97,18 @@ class WorkerPool {
       while (!this.cancelled && next < jobs.length) {
         const job = jobs[next++];
         let res;
+        let preDecoded = job.preDecoded || null;
         try {
-          res = Object.assign({ id: job.id, ok: true }, await this.fallback.processImage(job.file, job.opts, job.outType));
+          if (prepareJob && !preDecoded) {
+            preDecoded = await prepareJob(job);
+            if (this.cancelled) {
+              if (preDecoded && preDecoded.bitmap && preDecoded.bitmap.close) preDecoded.bitmap.close();
+              return;
+            }
+          }
+          res = Object.assign({ id: job.id, ok: true }, await this.fallback.processImage(job.file, job.opts, job.outType, preDecoded));
         } catch (e) {
+          if (preDecoded && preDecoded.bitmap && preDecoded.bitmap.close) preDecoded.bitmap.close();
           res = { id: job.id, ok: false, error: (e && e.message) || String(e) };
         }
         if (this.cancelled) return;
@@ -100,15 +117,33 @@ class WorkerPool {
       return;
     }
 
+    const active = maxConcurrency > 0 ? Math.min(this.workers.length, maxConcurrency) : this.workers.length;
     const loop = async (i) => {
       while (!this.cancelled && next < jobs.length) {
         const job = jobs[next++];
-        const res = await this._exec(i, job);
+        let runJob = job;
+        if (prepareJob && !job.preDecoded) {
+          try {
+            const preDecoded = await prepareJob(job);
+            if (this.cancelled) {
+              if (preDecoded && preDecoded.bitmap && preDecoded.bitmap.close) preDecoded.bitmap.close();
+              return;
+            }
+            if (preDecoded) runJob = Object.assign({}, job, { preDecoded });
+          } catch (e) {
+            if (this.cancelled) return;
+            await onResult(job, { id: job.id, ok: false, error: (e && e.message) || String(e) });
+            continue;
+          }
+        }
+        const res = await this._exec(i, runJob);
         if (this.cancelled || res.cancelled) return;
         await onResult(job, res);
       }
     };
-    await Promise.all(this.workers.map((_, i) => loop(i)));
+    const lanes = [];
+    for (let i = 0; i < active; i++) lanes.push(loop(i));
+    await Promise.all(lanes);
   }
 
   /** Une seule tâche (utilisé pour l'aperçu). */

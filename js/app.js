@@ -35,6 +35,7 @@
     thumbUrls: [],
     stats: null,
     lastPreview: null,
+    aiCap: null,
   };
 
   // ---------------------------------------------------------------- utilitaires
@@ -68,6 +69,7 @@
   function errText(code) {
     if (code === 'DECODE_FAILED') return t('errDecode');
     if (code === 'TOO_LARGE') return t('errTooLarge');
+    if (code === 'AI_UNAVAILABLE') return t('errAiUnavailable');
     return String(code || 'Error');
   }
   function showAlert(msg) { const a = $('globalAlert'); a.textContent = msg; a.hidden = !msg; }
@@ -246,9 +248,18 @@
   }
 
   // ---------------------------------------------------------------- aperçu
-  const pv = { timer: null, running: false, again: false, beforeUrl: null, afterUrl: null, beforeFor: null };
+  const pv = { timer: null, running: false, again: false, beforeUrl: null, afterUrl: null, beforeFor: null, aiCache: null };
+
+  function clearAiPreviewCache() {
+    if (pv.aiCache && pv.aiCache.canvas) {
+      pv.aiCache.canvas.width = 0;
+      pv.aiCache.canvas.height = 0;
+    }
+    pv.aiCache = null;
+  }
 
   function clearPreview() {
+    clearAiPreviewCache();
     if (pv.beforeUrl) URL.revokeObjectURL(pv.beforeUrl);
     if (pv.afterUrl) URL.revokeObjectURL(pv.afterUrl);
     pv.beforeUrl = pv.afterUrl = pv.beforeFor = null;
@@ -274,6 +285,7 @@
     $('pvBusy').hidden = false;
     try {
       if (pv.beforeFor !== f.id) {
+        clearAiPreviewCache();
         if (pv.beforeUrl) URL.revokeObjectURL(pv.beforeUrl);
         pv.beforeUrl = URL.createObjectURL(f.file);
         $('pvBefore').src = pv.beforeUrl;
@@ -283,7 +295,49 @@
       const s = Settings.read();
       const outType = resolveType(f.type, s.format);
       state.previewPool.setLogo(s.sigOn && s.sigLogoOn ? state.logoBlob : null);
-      const r = await state.previewPool.runOne({ id: 'pv' + Date.now(), file: f.file, opts: s, outType });
+
+      let preDecoded = null;
+      if (s.aiUpscale && typeof AiUpscaler !== 'undefined' && state.aiCap && state.aiCap.available) {
+        const cacheKey = f.id + '|' + (outType === 'image/jpeg' ? (s.bg || '#ffffff') : 'alpha');
+        if (pv.aiCache && pv.aiCache.key === cacheKey) {
+          if (AiUpscaler.shouldUpscale(pv.aiCache.srcW, pv.aiCache.srcH, s)) {
+            const bmpCopy = await createImageBitmap(pv.aiCache.canvas);
+            preDecoded = {
+              bitmap: bmpCopy, srcW: pv.aiCache.srcW, srcH: pv.aiCache.srcH,
+              aiUsed: true, aiBackend: pv.aiCache.backend,
+            };
+          }
+        } else {
+          let srcBmp;
+          try { srcBmp = await createImageBitmap(f.file); } catch (e) { srcBmp = null; }
+          if (srcBmp) {
+            try {
+              if (AiUpscaler.shouldUpscale(srcBmp.width, srcBmp.height, s)) {
+                const up = await AiUpscaler.upscaleBitmapToCanvas(srcBmp, s, outType);
+                clearAiPreviewCache();
+                pv.aiCache = { key: cacheKey, canvas: up.canvas, srcW: up.srcW, srcH: up.srcH, backend: up.backend };
+                updateAiStatusNote();
+                const bmpCopy = await createImageBitmap(up.canvas);
+                preDecoded = {
+                  bitmap: bmpCopy, srcW: up.srcW, srcH: up.srcH,
+                  aiUsed: true, aiBackend: up.backend,
+                };
+              }
+            } finally {
+              srcBmp.close();
+            }
+          }
+        }
+      } else if (!s.aiUpscale && pv.aiCache) {
+        clearAiPreviewCache();
+      }
+
+      if (selectedFile() !== f) {
+        if (preDecoded && preDecoded.bitmap) preDecoded.bitmap.close();
+        return;
+      }
+
+      const r = await state.previewPool.runOne({ id: 'pv' + Date.now(), file: f.file, opts: s, outType, preDecoded });
       if (selectedFile() !== f) return;
       if (r && r.ok) {
         if (pv.afterUrl) URL.revokeObjectURL(pv.afterUrl);
@@ -292,6 +346,7 @@
         state.lastPreview = { f, r };
         $('pvBeforeInfo').textContent = `${r.srcW} × ${r.srcH} · ${fmtBytes(f.size)} · ${f.type.replace('image/', '').toUpperCase()}`;
         let info = `${r.w} × ${r.h} · ${fmtBytes(r.size)} (${fmtGain(f.size, r.size)}) · ${r.type.replace('image/', '').toUpperCase()}`;
+        if (r.aiUsed) info += ' · ' + t('aiUsedTag', { backend: r.aiBackend === 'webgpu' ? 'WebGPU' : 'WebGL2' });
         if (r.quality != null) info += ' · ' + t('qualityUsed', { q: Math.round(r.quality * 100) });
         if (r.overTarget) info += ' · ' + t('overTarget');
         $('pvAfterInfo').textContent = info;
@@ -301,6 +356,10 @@
         state.lastPreview = null;
       }
       updateRenameExample();
+    } catch (e) {
+      $('pvAfter').removeAttribute('src');
+      $('pvAfterInfo').textContent = errText((e && e.message) || e);
+      state.lastPreview = null;
     } finally {
       pv.running = false;
       $('pvBusy').hidden = true;
@@ -404,6 +463,7 @@
     $('grp-overlay').hidden = s.sigMode === 'band';
     $('grp-band').hidden = s.sigMode !== 'band';
     $('grp-zipsplit').hidden = s.outMode !== 'zip';
+    if (s.aiUpscale && $('panelAi')) $('panelAi').open = true;
 
     $('workersHint').textContent = t('workersHint', { n: navigator.hardwareConcurrency || '?' });
     updateRenameExample(s);
@@ -457,10 +517,36 @@
     schedulePreview();
   }
 
+  function updateAiStatusNote() {
+    const note = $('aiBackendInfo');
+    if (!note) return;
+    const cap = state.aiCap;
+    if (!cap) {
+      note.className = 'note small';
+      note.textContent = t('aiStatusChecking');
+      return;
+    }
+    if (!cap.available) {
+      note.className = 'note warn small';
+      note.textContent = t('aiUnavailable');
+      return;
+    }
+    const activeBackend = (typeof AiUpscaler !== 'undefined' && AiUpscaler.currentBackend) || cap.backend;
+    const activeModel = (typeof AiUpscaler !== 'undefined' && AiUpscaler.currentNetwork) || cap.network || 'websr/cnn-m';
+    if (activeBackend === 'webgpu') {
+      note.className = 'note ok small';
+      note.textContent = t('aiStatusWebGPU', { model: activeModel });
+    } else {
+      note.className = 'note small';
+      note.textContent = t(cap.isFile ? 'aiStatusWebGLFile' : 'aiStatusWebGL', { model: activeModel });
+    }
+  }
+
   function refreshTexts() {
     $('cpuBadge').textContent = t('cores', { n: navigator.hardwareConcurrency || '?' });
     renderPresets();
     refreshUI();
+    updateAiStatusNote();
     renderList();
     if (state.stats) updateStats();
     if (state.lastPreview) schedulePreview(0);
@@ -527,6 +613,28 @@
     pool.setLogo(s.sigOn && s.sigLogoOn ? state.logoBlob : null);
     showAlert(pool.usingFallback ? t('fallbackWarn') : '');
 
+    let prepareJob = null;
+    let maxConc = 0;
+    if (s.aiUpscale) {
+      try {
+        if (typeof AiUpscaler === 'undefined' || !state.aiCap || !state.aiCap.available) {
+          throw new Error('AI_UNAVAILABLE');
+        }
+        await AiUpscaler.ensureReady();
+        updateAiStatusNote();
+        prepareJob = (job) => AiUpscaler.prepareFile(job.file, job.opts, job.outType);
+        maxConc = Math.min(n, 2); // GPU séquentiel + jusqu'à 2 workers CPU pour l'encodage
+      } catch (e) {
+        sink.abort();
+        showRunMsg(errText((e && e.message) || e), 'err');
+        state.running = false;
+        $('startBtn').disabled = false;
+        $('cancelBtn').hidden = true;
+        $('clearBtn').disabled = false;
+        return;
+      }
+    }
+
     state.files.forEach((f) => { f.status = 'pending'; f.result = null; f.error = null; f.outPath = null; updateRow(f); });
     const date = new Date();
     const used = new Set();
@@ -564,7 +672,7 @@
         }
         st.done++;
         updateRow(f);
-      });
+      }, prepareJob, maxConc);
 
       if (pool.cancelled) {
         sink.abort();
@@ -715,6 +823,14 @@
     }
     Settings.load();
     if (!Output.supportsFolder) document.querySelector('input[name=outMode][value=zip]').checked = true;
+
+    if (typeof AiUpscaler !== 'undefined') {
+      state.aiCap = await AiUpscaler.detect();
+      if (!state.aiCap.available) {
+        const cb = $('f-aiUpscale');
+        if (cb) { cb.checked = false; cb.disabled = true; }
+      }
+    }
 
     bindEvents();
     refreshTexts();

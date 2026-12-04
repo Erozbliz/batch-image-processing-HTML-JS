@@ -58,6 +58,7 @@ function imageEngine(scope) {
     const W = Number(s.resizeW) || 0;
     const H = Number(s.resizeH) || 0;
     let scale = 1;
+    let capped = false;
     switch (s.resizeMode) {
       case 'width': if (W > 0) scale = W / sw; break;
       case 'height': if (H > 0) scale = H / sh; break;
@@ -69,15 +70,18 @@ function imageEngine(scope) {
         break;
       }
       case 'percent': if (Number(s.resizePct) > 0) scale = Number(s.resizePct) / 100; break;
-      default: break;
+      default:
+        if (s.aiUpscale) scale = 2;
+        break;
     }
-    if (s.noUpscale && scale > 1) scale = 1;
+    const maxUp = s.aiUpscale ? 2 : 1;
+    if (s.noUpscale && scale > maxUp) { scale = maxUp; capped = true; }
     let w = Math.max(1, Math.round(sw * scale));
     let h = Math.max(1, Math.round(sh * scale));
     // Valeur exacte demandée sur l'axe contraint (évite les arrondis à ±1 px)
-    if (scale !== 1 || (s.resizeMode !== 'none' && s.resizeMode !== 'percent')) {
-      if (s.resizeMode === 'width' && W > 0 && !(s.noUpscale && W > sw)) w = W;
-      if (s.resizeMode === 'height' && H > 0 && !(s.noUpscale && H > sh)) h = H;
+    if (!capped && (scale !== 1 || (s.resizeMode !== 'none' && s.resizeMode !== 'percent'))) {
+      if (s.resizeMode === 'width' && W > 0) w = W;
+      if (s.resizeMode === 'height' && H > 0) h = H;
     }
     return { w, h };
   }
@@ -573,7 +577,7 @@ function imageEngine(scope) {
   }
 
   // ---------------- Pipeline complet pour une image ----------------
-  async function processImage(file, s, outType) {
+  async function processImage(file, s, outType, preDecoded) {
     await logoReady;
     const keepMeta = s.anonymize === false;
     let meta = null;
@@ -581,9 +585,10 @@ function imageEngine(scope) {
       try { meta = extractMetadata(new Uint8Array(await file.arrayBuffer())); } catch (e) { meta = null; }
     }
 
-    const bmp = await decode(file);
-    const srcW = bmp.width;
-    const srcH = bmp.height;
+    const hasPre = !!(preDecoded && preDecoded.bitmap);
+    const bmp = hasPre ? preDecoded.bitmap : await decode(file);
+    const srcW = hasPre && preDecoded.srcW ? preDecoded.srcW : bmp.width;
+    const srcH = hasPre && preDecoded.srcH ? preDecoded.srcH : bmp.height;
     const { w, h } = computeSize(srcW, srcH, s);
     const band = s.sigOn && s.sigMode === 'band'
       ? Math.max(8, Math.round(h * (Number(s.bandSize) || 8) / 100)) : 0;
@@ -627,6 +632,8 @@ function imageEngine(scope) {
     return {
       blob: finalBlob, type: finalType, size: finalBlob.size,
       w: cw, h: ch, srcW, srcH, quality: res.quality, overTarget, crc,
+      aiUsed: !!(preDecoded && preDecoded.aiUsed),
+      aiBackend: (preDecoded && preDecoded.aiBackend) || null,
     };
   }
 
@@ -647,7 +654,7 @@ function imageEngine(scope) {
       if (d.type === 'logo') { setLogo(d.blob || null); return; }
       if (d.type === 'job') {
         try {
-          const r = await processImage(d.file, d.opts, d.outType);
+          const r = await processImage(d.file, d.opts, d.outType, d.preDecoded || null);
           scope.postMessage(Object.assign({ id: d.id, ok: true }, r));
         } catch (err) {
           scope.postMessage({ id: d.id, ok: false, error: (err && err.message) || String(err) });
