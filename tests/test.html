@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' file: blob: data:; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: blob: data:; worker-src blob:; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Tests — Traitement d'images par lot</title>
+  <style>
+    body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; background: #0f1216; color: #e6e9ee; max-width: 900px; margin: 24px auto; padding: 0 16px; }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    #summary { padding: 12px 14px; border-radius: 8px; margin: 12px 0 16px; font-weight: 600; background: #1e232b; border: 1px solid #2a313b; }
+    #summary.pass { border-color: #34c38f; color: #34c38f; }
+    #summary.fail { border-color: #f46a6a; color: #f46a6a; }
+    .test { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid #222831; }
+    .test .status { font-weight: 600; white-space: nowrap; }
+    .pass { color: #34c38f; }
+    .fail { color: #f46a6a; }
+    .skip { color: #f1b44c; }
+    .detail { color: #8d97a5; font-size: 12px; margin-top: 2px; }
+    button { padding: 7px 14px; border-radius: 6px; border: 1px solid #2a313b; background: #1e232b; color: #e6e9ee; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Auto-tests — Traitement d'images par lot</h1>
+  <p style="color:#8d97a5;margin:0 0 12px">Exécutés 100 % en local dans le navigateur (compatible double-clic <code>file://</code>).</p>
+  <button id="rerunBtn" type="button">Relancer</button>
+  <div id="summary">Exécution en cours…</div>
+  <div id="results"></div>
+
+  <script src="../js/i18n.js"></script>
+  <script src="../js/worker-code.js"></script>
+  <script src="../js/worker-pool.js"></script>
+  <script src="../js/zip-writer.js"></script>
+  <script src="../js/rename.js"></script>
+  <script src="test.js"></script>
+</body>
+</html>

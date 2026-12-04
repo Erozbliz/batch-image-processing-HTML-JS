@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!--
+    Sécurité / hors-ligne : cette politique interdit toute connexion réseau (fetch, XHR,
+    WebSocket, polices web, envoi de formulaire). Les images ne quittent jamais l'ordinateur.
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' file: blob: data:; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: blob: data:; worker-src blob:; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Traitement d'images par lot</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="7" y="8" width="14" height="12" rx="2" fill="var(--panel)" stroke="currentColor" stroke-width="1.6"/><path d="M9 17l3-3.5 2.2 2.4 1.6-1.6L19 17z" fill="currentColor"/><circle cx="11" cy="11" r="1.2" fill="currentColor"/></svg>
+      <div>
+        <h1 data-i18n="appTitle">Traitement d'images par lot</h1>
+        <p class="subtitle" data-i18n="appSubtitle">Convertir, compresser, redimensionner, anonymiser et signer vos images — 100 % dans votre navigateur.</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="badge ok" title="connect-src 'none'">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span data-i18n="badgeOffline">100 % local · hors-ligne</span>
+      </span>
+      <span class="badge" id="cpuBadge"></span>
+      <select id="langSelect" aria-label="Langue / Idioma / Language">
+        <option value="fr">Français</option>
+        <option value="es">Español</option>
+        <option value="en">English</option>
+      </select>
+    </div>
+  </header>
+
+  <div id="globalAlert" class="alert" hidden></div>
+
+  <main class="layout">
+    <!-- ===================== Colonne gauche : fichiers + aperçu ===================== -->
+    <section class="col-left">
+      <div id="dropZone" class="dropzone" tabindex="0">
+        <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0l-4 4m4-4l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <p class="drop-title" data-i18n="dropHere">Déposez vos images ou dossiers ici</p>
+        <p class="muted" data-i18n="dropHint">JPEG, PNG, WebP, GIF, BMP, AVIF — les sous-dossiers sont conservés</p>
+        <div class="row center">
+          <label class="btn">
+            <input type="file" id="fileInput" multiple accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.avif" hidden>
+            <span data-i18n="chooseFiles">Choisir des fichiers</span>
+          </label>
+          <label class="btn">
+            <input type="file" id="dirInput" webkitdirectory directory multiple hidden>
+            <span data-i18n="chooseFolder">Choisir un dossier</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 data-i18n="filesTitle">Fichiers</h2>
+          <span id="fileSummary" class="muted"></span>
+          <button type="button" id="clearBtn" class="btn ghost small" data-i18n="clear">Vider</button>
+        </div>
+        <div id="skipInfo" class="note warn" hidden></div>
+        <div id="fileList" class="file-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 data-i18n="previewTitle">Aperçu</h2>
+          <span id="previewName" class="muted ellipsis"></span>
+        </div>
+        <div class="preview">
+          <figure>
+            <figcaption data-i18n="before">Avant</figcaption>
+            <div class="pv-box checker"><img id="pvBefore" alt=""></div>
+            <div id="pvBeforeInfo" class="muted small"></div>
+          </figure>
+          <figure>
+            <figcaption><span data-i18n="after">Après</span> <span id="pvBusy" class="spinner" hidden></span></figcaption>
+            <div class="pv-box checker"><img id="pvAfter" alt=""></div>
+            <div id="pvAfterInfo" class="muted small"></div>
+          </figure>
+        </div>
+        <p id="previewHint" class="muted small" data-i18n="previewHint">Cliquez sur une image de la liste pour l'aperçu.</p>
+      </div>
+    </section>
+
+    <!-- ===================== Colonne droite : réglages ===================== -->
+    <aside class="col-right">
+      <form id="settingsForm" autocomplete="off">
+
+        <!-- Sortie (tout en haut : lancement immédiat sans scroller) -->
+        <div class="card run">
+          <h2 data-i18n="secOutput">Sortie</h2>
+          <div class="segmented">
+            <label id="lbl-outFolder"><input type="radio" name="outMode" value="folder" checked> <span data-i18n="outFolder">Écrire dans un dossier</span></label>
+            <label><input type="radio" name="outMode" value="zip"> <span data-i18n="outZip">Télécharger un ZIP</span></label>
+          </div>
+          <small id="folderUnsupported" class="muted" data-i18n="folderUnsupported" hidden>Écriture dans un dossier non disponible dans ce navigateur : utilisez le ZIP.</small>
+          <label class="check"><input type="checkbox" name="keepTree" checked> <span data-i18n="keepTree">Conserver l'arborescence des dossiers</span></label>
+          <div class="field" id="grp-zipsplit">
+            <label for="f-zipSplitMB" data-i18n="zipSplit">Découper le ZIP tous les (Mo)</label>
+            <input type="number" id="f-zipSplitMB" name="zipSplitMB" min="50" max="4000" step="50" value="1000">
+          </div>
+
+          <div class="row">
+            <button type="button" id="startBtn" class="btn primary big" data-i18n="start">Lancer le traitement</button>
+            <button type="button" id="cancelBtn" class="btn danger" data-i18n="cancel" hidden>Annuler</button>
+          </div>
+          <div class="progress" id="progressWrap" hidden>
+            <div class="bar"><div id="progressBar"></div></div>
+            <div class="stats" id="stats"></div>
+          </div>
+          <div id="runMsg" class="note" hidden></div>
+        </div>
+
+        <!-- Préréglages -->
+        <details class="panel" open>
+          <summary data-i18n="secPresets">Préréglages</summary>
+          <div class="field">
+            <select id="presetSelect" aria-label="Préréglages"></select>
+          </div>
+          <div class="row wrap">
+            <button type="button" class="btn small" id="presetLoad" data-i18n="presetLoad">Appliquer</button>
+            <button type="button" class="btn small" id="presetSave" data-i18n="presetSave">Enregistrer…</button>
+            <button type="button" class="btn ghost small" id="presetDelete" data-i18n="presetDelete">Supprimer</button>
+            <button type="button" class="btn ghost small" id="presetReset" data-i18n="presetReset">Réinitialiser</button>
+          </div>
+        </details>
+
+        <!-- Format -->
+        <details class="panel" open>
+          <summary data-i18n="secFormat">Format et compression</summary>
+          <div class="field">
+            <label for="f-format" data-i18n="format">Format de sortie</label>
+            <select id="f-format" name="format">
+              <option value="same" data-i18n="fmtSame">Identique à l'original</option>
+              <option value="image/jpeg">JPEG</option>
+              <option value="image/png">PNG</option>
+              <option value="image/webp">WebP</option>
+            </select>
+          </div>
+          <div class="field" id="grp-quality">
+            <label for="f-quality"><span data-i18n="quality">Qualité</span> : <output id="o-quality">82</output></label>
+            <input type="range" id="f-quality" name="quality" min="1" max="100" value="82">
+          </div>
+          <div class="field" id="grp-target">
+            <label for="f-targetKB" data-i18n="targetKB">Poids max (Ko, optionnel)</label>
+            <input type="number" id="f-targetKB" name="targetKB" min="0" step="10" value="0">
+            <small class="muted" data-i18n="targetHint">La qualité est réduite automatiquement pour passer sous ce poids (JPEG/WebP). 0 = désactivé.</small>
+          </div>
+          <div class="field inline">
+            <label for="f-bg" data-i18n="bgColor">Fond (transparence → JPEG)</label>
+            <input type="color" id="f-bg" name="bg" value="#ffffff">
+          </div>
+          <small id="pngNote" class="muted" data-i18n="pngNote" hidden>PNG : compression sans perte, la qualité ne s'applique pas.</small>
+        </details>
+
+        <!-- Redimensionnement -->
+        <details class="panel" open>
+          <summary data-i18n="secResize">Redimensionnement</summary>
+          <div class="field">
+            <label for="f-resizeMode" data-i18n="resizeMode">Mode</label>
+            <select id="f-resizeMode" name="resizeMode">
+              <option value="none" data-i18n="rsNone">Aucun</option>
+              <option value="width" data-i18n="rsWidth">Largeur fixe</option>
+              <option value="height" data-i18n="rsHeight">Hauteur fixe</option>
+              <option value="fit" data-i18n="rsFit">Tenir dans un cadre (L × H max)</option>
+              <option value="percent" data-i18n="rsPercent">Pourcentage</option>
+            </select>
+          </div>
+          <div class="row2">
+            <div class="field" id="grp-rw">
+              <label for="f-resizeW" data-i18n="width">Largeur (px)</label>
+              <input type="number" id="f-resizeW" name="resizeW" min="1" step="1" value="1920">
+            </div>
+            <div class="field" id="grp-rh">
+              <label for="f-resizeH" data-i18n="height">Hauteur (px)</label>
+              <input type="number" id="f-resizeH" name="resizeH" min="1" step="1" value="1080">
+            </div>
+          </div>
+          <div class="field" id="grp-rp">
+            <label for="f-resizePct" data-i18n="percent">Échelle (%)</label>
+            <input type="number" id="f-resizePct" name="resizePct" min="1" max="1000" step="1" value="50">
+          </div>
+          <label class="check" id="grp-noup"><input type="checkbox" name="noUpscale" checked> <span data-i18n="noUpscale">Ne jamais agrandir</span></label>
+        </details>
+
+        <!-- Anonymisation -->
+        <details class="panel" open>
+          <summary data-i18n="secAnon">Anonymisation</summary>
+          <label class="check"><input type="checkbox" name="anonymize" checked> <span data-i18n="anonToggle">Anonymiser les images (supprimer les métadonnées)</span></label>
+          <p id="anonOnNote" class="note ok" data-i18n="anonText">Activée : toutes les métadonnées (EXIF, GPS, appareil photo, dates, XMP, IPTC, miniatures) sont supprimées lors du ré-encodage. L'orientation de la photo est appliquée avant la suppression.</p>
+          <p id="anonOffNote" class="note warn" data-i18n="anonOffText" hidden>Désactivée : les métadonnées d'origine (EXIF, GPS, appareil photo, dates, XMP, IPTC, profil ICC…) sont conservées dans les images traitées.</p>
+          <p class="muted small" data-i18n="anonTip">Pour masquer aussi les noms de fichiers, activez le renommage (ex. photo_{n:3}).</p>
+        </details>
+
+        <!-- Renommage -->
+        <details class="panel">
+          <summary data-i18n="secRename">Renommage</summary>
+          <label class="check"><input type="checkbox" name="renameOn"> <span data-i18n="renameOn">Renommer les fichiers</span></label>
+          <div id="grp-rename">
+            <div class="field">
+              <label for="f-renamePattern" data-i18n="pattern">Motif</label>
+              <input type="text" id="f-renamePattern" name="renamePattern" value="{nom}" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="f-renameStart" data-i18n="startAt">Compteur à partir de</label>
+              <input type="number" id="f-renameStart" name="renameStart" min="0" step="1" value="1">
+            </div>
+            <label class="check"><input type="checkbox" name="renameLower"> <span data-i18n="renameLower">Minuscules</span></label>
+            <label class="check"><input type="checkbox" name="renameSanitize"> <span data-i18n="renameSanitize">Supprimer accents et espaces</span></label>
+            <p class="muted small" data-i18n="tokensHelp">Jetons : {nom} nom d'origine · {n} compteur ({n:3} → 001) · {date} · {heure} · {l} largeur · {h} hauteur · {ext} extension</p>
+            <p class="small"><span data-i18n="example">Exemple :</span> <code id="renameExample"></code></p>
+          </div>
+        </details>
+
+        <!-- Signature -->
+        <details class="panel">
+          <summary data-i18n="secSig">Signature / filigrane</summary>
+          <label class="check"><input type="checkbox" name="sigOn"> <span data-i18n="sigOn">Ajouter une signature</span></label>
+          <div id="grp-sig">
+            <div class="segmented">
+              <label><input type="radio" name="sigMode" value="overlay" checked> <span data-i18n="sigModeOverlay">Superposée sur l'image</span></label>
+              <label><input type="radio" name="sigMode" value="band"> <span data-i18n="sigModeBand">Bandeau ajouté</span></label>
+            </div>
+
+            <fieldset class="sub">
+              <legend><label class="check"><input type="checkbox" name="sigTextOn" checked> <span data-i18n="sigText">Texte</span></label></legend>
+              <div id="grp-sigtext">
+                <div class="field">
+                  <input type="text" name="sigText" value="© " data-i18n-placeholder="sigTextPh" placeholder="© Votre nom 2026">
+                </div>
+                <div class="row2">
+                  <div class="field">
+                    <label for="f-sigFont" data-i18n="font">Police</label>
+                    <select id="f-sigFont" name="sigFont">
+                      <option value="Arial, Helvetica, sans-serif">Arial</option>
+                      <option value="Verdana, Geneva, sans-serif">Verdana</option>
+                      <option value="'Segoe UI', Tahoma, sans-serif">Segoe UI</option>
+                      <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+                      <option value="Georgia, serif">Georgia</option>
+                      <option value="'Times New Roman', Times, serif">Times New Roman</option>
+                      <option value="'Courier New', Courier, monospace">Courier New</option>
+                      <option value="Impact, 'Arial Black', sans-serif">Impact</option>
+                    </select>
+                  </div>
+                  <div class="field inline">
+                    <label for="f-sigColor" data-i18n="textColor">Couleur</label>
+                    <input type="color" id="f-sigColor" name="sigColor" value="#ffffff">
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="f-sigSize"><span data-i18n="textSize">Taille du texte (% largeur)</span> : <output id="o-sigSize">4</output></label>
+                  <input type="range" id="f-sigSize" name="sigSize" min="1" max="20" step="0.5" value="4">
+                </div>
+                <div class="row wrap">
+                  <label class="check"><input type="checkbox" name="sigBold" checked> <span data-i18n="bold">Gras</span></label>
+                  <label class="check"><input type="checkbox" name="sigShadow" checked> <span data-i18n="shadow">Ombre</span></label>
+                  <label class="check"><input type="checkbox" name="sigOutline"> <span data-i18n="outline">Contour</span></label>
+                  <input type="color" name="sigOutlineColor" value="#000000" aria-label="outline color">
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="sub">
+              <legend><label class="check"><input type="checkbox" name="sigLogoOn"> <span data-i18n="sigLogo">Logo</span></label></legend>
+              <div id="grp-siglogo">
+                <div class="row">
+                  <label class="btn small">
+                    <input type="file" id="logoInput" accept="image/png,image/svg+xml,image/webp,image/jpeg,image/gif" hidden>
+                    <span data-i18n="chooseLogo">Choisir un logo (PNG, SVG…)</span>
+                  </label>
+                  <img id="logoThumb" class="logo-thumb checker" alt="" hidden>
+                  <button type="button" id="logoRemove" class="btn ghost small" data-i18n="removeLogo" hidden>Retirer</button>
+                </div>
+                <div class="field">
+                  <label for="f-sigLogoSize"><span data-i18n="logoSize">Taille du logo (% largeur)</span> : <output id="o-sigLogoSize">15</output></label>
+                  <input type="range" id="f-sigLogoSize" name="sigLogoSize" min="2" max="60" step="1" value="15">
+                </div>
+              </div>
+            </fieldset>
+
+            <div id="grp-overlay">
+              <div class="row2">
+                <div class="field">
+                  <span class="label" data-i18n="position">Position</span>
+                  <div class="pos-grid" role="radiogroup">
+                    <label><input type="radio" name="sigPos" value="tl"><span></span></label>
+                    <label><input type="radio" name="sigPos" value="tc"><span></span></label>
+                    <label><input type="radio" name="sigPos" value="tr"><span></span></label>
+                    <label><input type="radio" name="sigPos" value="ml"><span></span></label>
+                    <label><input type="radio" name="sigPos" value="mc"><span></span></label>
+                    <label><input type="radio" name="sigPos" value="mr"><span></span></label>
+                    <label><input type="radio" name="sigPos" value="bl"><span></span></label>
+                    <label><input type="radio" name="sigPos" value="bc"><span></span></label>
+                    <label><input type="radio" name="sigPos" value="br" checked><span></span></label>
+                  </div>
+                </div>
+                <div>
+                  <div class="field">
+                    <label for="f-sigMargin"><span data-i18n="margin">Marge (%)</span> : <output id="o-sigMargin">2</output></label>
+                    <input type="range" id="f-sigMargin" name="sigMargin" min="0" max="20" step="0.5" value="2">
+                  </div>
+                </div>
+              </div>
+              <label class="check"><input type="checkbox" name="sigTile"> <span data-i18n="tile">Répéter en mosaïque diagonale (anti-copie)</span></label>
+            </div>
+
+            <div id="grp-band">
+              <div class="row2">
+                <div class="field">
+                  <label for="f-bandPos" data-i18n="bandPos">Bandeau</label>
+                  <select id="f-bandPos" name="bandPos">
+                    <option value="bottom" data-i18n="bottom">En bas</option>
+                    <option value="top" data-i18n="top">En haut</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="f-bandAlign" data-i18n="align">Alignement</label>
+                  <select id="f-bandAlign" name="bandAlign">
+                    <option value="right" data-i18n="right">Droite</option>
+                    <option value="center" data-i18n="center">Centre</option>
+                    <option value="left" data-i18n="left">Gauche</option>
+                  </select>
+                </div>
+              </div>
+              <div class="row2">
+                <div class="field">
+                  <label for="f-bandSize"><span data-i18n="bandSize">Hauteur du bandeau (% image)</span> : <output id="o-bandSize">8</output></label>
+                  <input type="range" id="f-bandSize" name="bandSize" min="2" max="40" step="0.5" value="8">
+                </div>
+                <div class="field inline">
+                  <label for="f-bandColor" data-i18n="bandColor">Couleur du bandeau</label>
+                  <input type="color" id="f-bandColor" name="bandColor" value="#111111">
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="f-sigOpacity"><span data-i18n="opacity">Opacité (%)</span> : <output id="o-sigOpacity">70</output></label>
+              <input type="range" id="f-sigOpacity" name="sigOpacity" min="5" max="100" step="1" value="70">
+            </div>
+          </div>
+        </details>
+
+        <!-- Performance -->
+        <details class="panel">
+          <summary data-i18n="secPerf">Performance</summary>
+          <div class="field">
+            <label for="f-workers"><span data-i18n="workers">Traitements en parallèle</span> : <output id="o-workers">4</output></label>
+            <input type="range" id="f-workers" name="workers" min="1" max="32" step="1" value="4">
+            <small class="muted" id="workersHint"></small>
+          </div>
+        </details>
+
+      </form>
+    </aside>
+  </main>
+
+  <footer class="footer muted small" data-i18n="footer">Aucune donnée ne quitte votre ordinateur — aucune connexion réseau n'est utilisée.</footer>
+
+  <!-- Scripts classiques (pas de modules ES) : fonctionne en double-clic via file:// -->
+  <script src="js/i18n.js"></script>
+  <script src="js/worker-code.js"></script>
+  <script src="js/worker-pool.js"></script>
+  <script src="js/zip-writer.js"></script>
+  <script src="js/rename.js"></script>
+  <script src="js/output.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
