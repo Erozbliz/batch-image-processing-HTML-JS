@@ -36,6 +36,25 @@
     stats: null,
     lastPreview: null,
     aiCap: null,
+    activePreset: null,
+    openPanel: null,
+  };
+
+  const FEATURED_RECIPES = [
+    { key: 'pWeb',        label: 'recWeb',    spec: 'recWebSpec' },
+    { key: 'pWebp',       label: 'recWebp',   spec: 'recWebpSpec' },
+    { key: 'pMail',       label: 'recMail',   spec: 'recMailSpec' },
+    { key: 'pSocial',     label: 'recSocial', spec: 'recSocialSpec' },
+    { key: 'pAnonRename', label: 'recAnon',   spec: 'recAnonSpec' },
+    { key: 'pAiUpscale',  label: 'recAi',     spec: 'recAiSpec' },
+  ];
+
+  const PANEL_TITLES = {
+    format: 'secFormat',
+    resize: 'secResize',
+    rename: 'secRename',
+    sig:    'secSig',
+    perf:   'secPerf',
   };
 
   // ---------------------------------------------------------------- utilitaires
@@ -453,9 +472,10 @@
     $('grp-rh').hidden = !(s.resizeMode === 'height' || s.resizeMode === 'fit');
     $('grp-rp').hidden = s.resizeMode !== 'percent';
     $('grp-noup').hidden = s.resizeMode === 'none';
+    $('quickSizeChips').hidden = !(s.resizeMode === 'width' || s.resizeMode === 'height' || s.resizeMode === 'fit');
+    $('quickPctChips').hidden = s.resizeMode !== 'percent';
 
     $('grp-rename').hidden = !s.renameOn;
-    $('anonOnNote').hidden = !s.anonymize;
     $('anonOffNote').hidden = !!s.anonymize;
     $('grp-sig').hidden = !s.sigOn;
     $('grp-sigtext').hidden = !s.sigTextOn;
@@ -463,10 +483,133 @@
     $('grp-overlay').hidden = s.sigMode === 'band';
     $('grp-band').hidden = s.sigMode !== 'band';
     $('grp-zipsplit').hidden = s.outMode !== 'zip';
-    if (s.aiUpscale && $('panelAi')) $('panelAi').open = true;
+
+    const aiInfo = $('aiBackendInfo');
+    if (aiInfo) aiInfo.hidden = !s.aiUpscale;
 
     $('workersHint').textContent = t('workersHint', { n: navigator.hardwareConcurrency || '?' });
     updateRenameExample(s);
+    updatePipelineChips(s);
+    syncQuickChips(s);
+    renderRecipeCards();
+  }
+
+  function formatShortLabel(fmt) {
+    if (fmt === 'same') return t('fmtSameShort');
+    if (fmt === 'image/jpeg') return 'JPEG';
+    if (fmt === 'image/png') return 'PNG';
+    if (fmt === 'image/webp') return 'WebP';
+    return fmt;
+  }
+
+  function updatePipelineChips(s) {
+    const setChip = (id, text, isOff) => {
+      const chip = $(id);
+      if (!chip) return;
+      chip.querySelector('.pipe-label').textContent = text;
+      chip.classList.toggle('off', !!isOff);
+    };
+
+    // Format
+    let fmtTxt = formatShortLabel(s.format);
+    if (s.format !== 'image/png') {
+      fmtTxt += ' ' + s.quality + '%';
+      if (s.targetKB > 0) fmtTxt += ' ≤' + s.targetKB + (currentLang === 'fr' ? ' Ko' : ' KB');
+    }
+    setChip('chip-format', fmtTxt, false);
+
+    // Redimensionnement
+    let rsTxt = t('chipResizeNone');
+    if (s.resizeMode === 'fit') rsTxt = `≤ ${s.resizeW}×${s.resizeH}`;
+    else if (s.resizeMode === 'width') rsTxt = `${s.resizeW} px`;
+    else if (s.resizeMode === 'height') rsTxt = `× ${s.resizeH} px`;
+    else if (s.resizeMode === 'percent') rsTxt = `${s.resizePct} %`;
+    setChip('chip-resize', rsTxt, s.resizeMode === 'none');
+
+    // Anonymisation (1 clic)
+    const anonChip = $('chip-anon');
+    setChip('chip-anon', s.anonymize ? t('chipAnonOn') : t('chipAnonOff'), !s.anonymize);
+    if (anonChip) anonChip.setAttribute('aria-pressed', String(!!s.anonymize));
+
+    // IA ×2 (1 clic)
+    const aiChip = $('chip-ai');
+    setChip('chip-ai', t('chipAi'), !s.aiUpscale);
+    if (aiChip) {
+      aiChip.setAttribute('aria-pressed', String(!!s.aiUpscale));
+      const aiAvail = !state.aiCap || state.aiCap.available;
+      aiChip.disabled = !aiAvail;
+      aiChip.title = aiAvail ? t('aiHint') : t('aiUnavailable');
+    }
+
+    // Renommage
+    setChip('chip-rename', s.renameOn ? (s.renamePattern || '{nom}') : t('chipRenameOff'), !s.renameOn);
+
+    // Signature
+    const sigTxt = s.sigOn ? (s.sigTextOn && s.sigText ? t('chipSigOn') + ' · ' + s.sigText.slice(0, 14) : t('chipSigOn')) : t('chipSigOff');
+    setChip('chip-sig', sigTxt, !s.sigOn);
+
+    // Performance
+    setChip('chip-perf', t('chipPerf', { n: s.workers }), false);
+  }
+
+  function syncQuickChips(s) {
+    document.querySelectorAll('#quickTargetChips .qchip').forEach((b) => {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.targetKb) === Number(s.targetKB)));
+    });
+    document.querySelectorAll('#quickSizeChips .qchip').forEach((b) => {
+      const px = Number(b.dataset.resizePx);
+      const match = (s.resizeMode === 'width' && s.resizeW === px)
+        || (s.resizeMode === 'height' && s.resizeH === px)
+        || (s.resizeMode === 'fit' && s.resizeW === px && s.resizeH === px);
+      b.setAttribute('aria-pressed', String(match));
+    });
+    document.querySelectorAll('#quickPctChips .qchip').forEach((b) => {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.resizePct) === Number(s.resizePct)));
+    });
+    document.querySelectorAll('#quickRenameChips .qchip').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.renamePat === s.renamePattern));
+    });
+  }
+
+  function renderRecipeCards() {
+    const grid = $('recipeGrid');
+    if (!grid) return;
+    grid.textContent = '';
+    const aiAvail = !state.aiCap || state.aiCap.available;
+    for (const r of FEATURED_RECIPES) {
+      const id = 'b:' + r.key;
+      const active = state.activePreset === id;
+      const btn = el('button', 'recipe-card');
+      btn.type = 'button';
+      btn.dataset.preset = id;
+      btn.setAttribute('aria-pressed', String(active));
+      if (r.key === 'pAiUpscale' && !aiAvail) {
+        btn.disabled = true;
+        btn.title = t('aiUnavailable');
+      }
+      const head = el('span', 'recipe-name');
+      head.appendChild(document.createTextNode(t(r.label)));
+      if (active) head.appendChild(el('span', 'recipe-dot'));
+      btn.append(head, el('span', 'recipe-spec', t(r.spec)));
+      grid.appendChild(btn);
+    }
+  }
+
+  function openEditorPanel(panel) {
+    state.openPanel = panel || null;
+    const ed = $('pipeEditor');
+    ed.hidden = !state.openPanel;
+    document.querySelectorAll('#pipeChips .pipe-chip[data-panel]').forEach((b) => {
+      b.setAttribute('aria-expanded', String(b.dataset.panel === state.openPanel));
+    });
+    document.querySelectorAll('#pipeEditor .ed-section').forEach((sec) => {
+      sec.hidden = sec.id !== 'ed-' + state.openPanel;
+    });
+    if (state.openPanel) {
+      $('pipeEditorTitle').textContent = t(PANEL_TITLES[state.openPanel] || '');
+      const canDisable = state.openPanel === 'rename' || state.openPanel === 'sig';
+      $('pipeDisableBtn').hidden = !canDisable;
+    }
   }
 
   function updateRenameExample(s) {
@@ -508,10 +651,11 @@
       sel.appendChild(gu);
     }
     if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
-    $('presetDelete').disabled = !sel.value.startsWith('u:');
+    $('presetDelete').hidden = !sel.value.startsWith('u:');
   }
 
-  function onSettingsChanged() {
+  function onSettingsChanged(keepPreset) {
+    if (keepPreset !== true) state.activePreset = null;
     Settings.save();
     refreshUI();
     schedulePreview();
@@ -546,6 +690,7 @@
     $('cpuBadge').textContent = t('cores', { n: navigator.hardwareConcurrency || '?' });
     renderPresets();
     refreshUI();
+    if (state.openPanel) $('pipeEditorTitle').textContent = t(PANEL_TITLES[state.openPanel] || '');
     updateAiStatusNote();
     renderList();
     if (state.stats) updateStats();
@@ -761,28 +906,112 @@
     });
     $('logoRemove').addEventListener('click', () => setLogo(null, true));
 
+    $('recipeGrid').addEventListener('click', (e) => {
+      const card = e.target.closest('.recipe-card[data-preset]');
+      if (!card || card.disabled) return;
+      const id = card.dataset.preset;
+      if (Settings.applyPreset(id)) {
+        state.activePreset = id;
+        $('presetSelect').value = '';
+        $('presetDelete').hidden = true;
+        onSettingsChanged(true);
+      }
+    });
+
+    $('pipeChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('.pipe-chip');
+      if (!chip || chip.disabled) return;
+      if (chip.dataset.toggle) {
+        const cb = form.elements[chip.dataset.toggle];
+        if (cb && !cb.disabled) {
+          cb.checked = !cb.checked;
+          onSettingsChanged();
+        }
+        return;
+      }
+      const panel = chip.dataset.panel;
+      const enableKey = chip.dataset.enable;
+      if (enableKey) {
+        const cb = form.elements[enableKey];
+        if (cb && !cb.checked) {
+          cb.checked = true;
+          openEditorPanel(panel);
+          onSettingsChanged();
+          return;
+        }
+      }
+      openEditorPanel(state.openPanel === panel ? null : panel);
+    });
+
+    $('pipeCloseBtn').addEventListener('click', () => openEditorPanel(null));
+    $('pipeDisableBtn').addEventListener('click', () => {
+      if (state.openPanel === 'rename') form.elements.renameOn.checked = false;
+      else if (state.openPanel === 'sig') form.elements.sigOn.checked = false;
+      openEditorPanel(null);
+      onSettingsChanged();
+    });
+
+    $('quickTargetChips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-target-kb]');
+      if (!b) return;
+      $('f-targetKB').value = b.dataset.targetKb;
+      onSettingsChanged();
+    });
+    $('quickSizeChips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-resize-px]');
+      if (!b) return;
+      const px = b.dataset.resizePx;
+      const mode = Settings.read().resizeMode;
+      if (mode === 'width' || mode === 'fit') $('f-resizeW').value = px;
+      if (mode === 'height' || mode === 'fit') $('f-resizeH').value = px;
+      onSettingsChanged();
+    });
+    $('quickPctChips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-resize-pct]');
+      if (!b) return;
+      $('f-resizePct').value = b.dataset.resizePct;
+      onSettingsChanged();
+    });
+    $('quickRenameChips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-rename-pat]');
+      if (!b) return;
+      $('f-renamePattern').value = b.dataset.renamePat;
+      onSettingsChanged();
+    });
+
     $('presetSelect').addEventListener('change', (e) => {
       e.stopPropagation();
       const v = e.target.value;
-      $('presetDelete').disabled = !v.startsWith('u:');
-      if (v && Settings.applyPreset(v)) onSettingsChanged();
+      $('presetDelete').hidden = !v.startsWith('u:');
+      if (v && Settings.applyPreset(v)) {
+        state.activePreset = v;
+        onSettingsChanged(true);
+      }
     });
-    $('presetLoad').addEventListener('click', () => { if (Settings.applyPreset($('presetSelect').value)) onSettingsChanged(); });
     $('presetSave').addEventListener('click', () => {
       const name = (window.prompt(t('presetNamePrompt')) || '').trim();
       if (!name) return;
       Settings.savePreset(name);
       renderPresets();
       $('presetSelect').value = 'u:' + name;
-      $('presetDelete').disabled = false;
+      $('presetDelete').hidden = false;
+      state.activePreset = 'u:' + name;
+      renderRecipeCards();
     });
     $('presetDelete').addEventListener('click', () => {
       const v = $('presetSelect').value;
-      if (v.startsWith('u:')) { Settings.deletePreset(v.slice(2)); renderPresets(); }
+      if (v.startsWith('u:')) {
+        Settings.deletePreset(v.slice(2));
+        state.activePreset = null;
+        renderPresets();
+        renderRecipeCards();
+      }
     });
     $('presetReset').addEventListener('click', () => {
       $('presetSelect').value = '';
-      $('presetDelete').disabled = true;
+      $('presetDelete').hidden = true;
+      state.activePreset = null;
+      openEditorPanel(null);
       Settings.reset();
       onSettingsChanged();
     });
@@ -812,9 +1041,9 @@
     Settings.init($('settingsForm'));
 
     state.supported = await detectEncoders();
-    for (const o of $('f-format').options) {
-      if (o.value !== 'same' && !state.supported.includes(o.value)) o.disabled = true;
-    }
+    document.querySelectorAll('input[name="format"]').forEach((r) => {
+      if (r.value !== 'same' && !state.supported.includes(r.value)) r.disabled = true;
+    });
     if (!Output.supportsFolder) {
       const r = document.querySelector('input[name=outMode][value=folder]');
       r.disabled = true;

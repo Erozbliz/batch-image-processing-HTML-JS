@@ -87,11 +87,306 @@
       </div>
     </section>
 
-    <!-- ===================== Colonne droite : réglages ===================== -->
+    <!-- ===================== Colonne droite : réglages (Recettes + Pipeline actif) ===================== -->
     <aside class="col-right">
       <form id="settingsForm" autocomplete="off">
 
-        <!-- Sortie (tout en haut : lancement immédiat sans scroller) -->
+        <!-- Cases techniques synchronisées avec les badges 1-clic du pipeline -->
+        <input type="checkbox" id="f-anonymize" name="anonymize" checked hidden>
+        <input type="checkbox" id="f-aiUpscale" name="aiUpscale" hidden>
+        <input type="checkbox" id="f-renameOn" name="renameOn" hidden>
+        <input type="checkbox" id="f-sigOn" name="sigOn" hidden>
+
+        <!-- 1. Recettes en 1 clic -->
+        <div class="card recipes-card">
+          <div class="card-head tight">
+            <h2 data-i18n="secRecipes">Recettes</h2>
+            <span class="muted small" data-i18n="recipesHint">1 clic applique tout</span>
+          </div>
+          <div id="recipeGrid" class="recipe-grid" role="group" aria-label="Recettes rapides"></div>
+          <div class="preset-bar">
+            <select id="presetSelect" aria-label="Préréglages"></select>
+            <button type="button" class="btn ghost small" id="presetSave" data-i18n="presetSave" data-i18n-title="presetSave">Enregistrer…</button>
+            <button type="button" class="btn ghost small" id="presetDelete" data-i18n="presetDelete" hidden>Supprimer</button>
+            <button type="button" class="btn ghost small" id="presetReset" data-i18n="presetReset">Réinit.</button>
+          </div>
+        </div>
+
+        <!-- 2. Pipeline actif (badges cliquables + éditeur inline unique) -->
+        <div class="card pipeline-card">
+          <div class="card-head tight">
+            <h2 data-i18n="secPipeline">Pipeline actif</h2>
+            <span class="muted small" data-i18n="pipelineHint">Cliquer un badge pour ajuster</span>
+          </div>
+
+          <div class="pipe-chips" id="pipeChips">
+            <button type="button" class="pipe-chip" id="chip-format" data-panel="format" aria-expanded="false">
+              <span class="pipe-dot"></span><span class="pipe-label"></span>
+            </button>
+            <button type="button" class="pipe-chip" id="chip-resize" data-panel="resize" aria-expanded="false">
+              <span class="pipe-dot"></span><span class="pipe-label"></span>
+            </button>
+            <button type="button" class="pipe-chip" id="chip-anon" data-toggle="anonymize" aria-pressed="true">
+              <span class="pipe-dot"></span><span class="pipe-label"></span>
+            </button>
+            <button type="button" class="pipe-chip" id="chip-ai" data-toggle="aiUpscale" aria-pressed="false">
+              <span class="pipe-dot"></span><span class="pipe-label"></span>
+            </button>
+            <button type="button" class="pipe-chip" id="chip-rename" data-panel="rename" data-enable="renameOn" aria-expanded="false">
+              <span class="pipe-dot"></span><span class="pipe-label"></span>
+            </button>
+            <button type="button" class="pipe-chip" id="chip-sig" data-panel="sig" data-enable="sigOn" aria-expanded="false">
+              <span class="pipe-dot"></span><span class="pipe-label"></span>
+            </button>
+            <button type="button" class="pipe-chip subtle" id="chip-perf" data-panel="perf" aria-expanded="false">
+              <span class="pipe-label"></span>
+            </button>
+          </div>
+
+          <p id="aiBackendInfo" class="note small" data-i18n="aiStatusChecking" hidden>Détection du GPU…</p>
+          <p id="anonOffNote" class="note warn small" data-i18n="anonOffText" hidden>Désactivée : les métadonnées d'origine (EXIF, GPS, appareil photo, dates, XMP, IPTC, profil ICC…) sont conservées dans les images traitées.</p>
+
+          <!-- Éditeur inline (un seul panneau ouvert à la fois) -->
+          <div id="pipeEditor" class="pipe-editor" hidden>
+            <div class="pipe-editor-head">
+              <span id="pipeEditorTitle" class="pipe-editor-title"></span>
+              <div class="pipe-editor-actions">
+                <button type="button" id="pipeDisableBtn" class="btn ghost small" data-i18n="disable" hidden>Désactiver</button>
+                <button type="button" id="pipeCloseBtn" class="btn ghost small" data-i18n="close">Fermer</button>
+              </div>
+            </div>
+
+            <!-- Éditeur : Format et compression -->
+            <div id="ed-format" class="ed-section" hidden>
+              <div class="segmented" id="f-format" role="radiogroup" aria-label="Format de sortie">
+                <label><input type="radio" name="format" value="same" checked> <span data-i18n="fmtSameShort">Identique</span></label>
+                <label><input type="radio" name="format" value="image/jpeg"> <span>JPEG</span></label>
+                <label><input type="radio" name="format" value="image/webp"> <span>WebP</span></label>
+                <label><input type="radio" name="format" value="image/png"> <span>PNG</span></label>
+              </div>
+              <div class="field" id="grp-quality">
+                <label for="f-quality"><span data-i18n="quality">Qualité</span> : <output id="o-quality" class="num">82</output></label>
+                <input type="range" id="f-quality" name="quality" min="1" max="100" value="82">
+              </div>
+              <div class="field" id="grp-target">
+                <label for="f-targetKB" data-i18n="targetKB">Poids max (Ko, optionnel)</label>
+                <div class="quick-chips" id="quickTargetChips">
+                  <button type="button" class="qchip" data-target-kb="0" data-i18n="targetFree">Libre</button>
+                  <button type="button" class="qchip num" data-target-kb="200">200 Ko</button>
+                  <button type="button" class="qchip num" data-target-kb="300">300 Ko</button>
+                  <button type="button" class="qchip num" data-target-kb="500">500 Ko</button>
+                  <button type="button" class="qchip num" data-target-kb="1000">1 Mo</button>
+                </div>
+                <input type="number" id="f-targetKB" name="targetKB" min="0" step="10" value="0">
+                <small class="muted" data-i18n="targetHint">La qualité est réduite automatiquement pour passer sous ce poids (JPEG/WebP). 0 = désactivé.</small>
+              </div>
+              <div class="field inline">
+                <label for="f-bg" data-i18n="bgColor">Fond (transparence → JPEG)</label>
+                <input type="color" id="f-bg" name="bg" value="#ffffff">
+              </div>
+              <small id="pngNote" class="muted" data-i18n="pngNote" hidden>PNG : compression sans perte, la qualité ne s'applique pas.</small>
+            </div>
+
+            <!-- Éditeur : Redimensionnement -->
+            <div id="ed-resize" class="ed-section" hidden>
+              <div class="segmented" id="f-resizeMode" role="radiogroup" aria-label="Mode de redimensionnement">
+                <label><input type="radio" name="resizeMode" value="none" checked> <span data-i18n="rsNone">Aucun</span></label>
+                <label><input type="radio" name="resizeMode" value="fit"> <span data-i18n="rsFitShort">Cadre</span></label>
+                <label><input type="radio" name="resizeMode" value="width"> <span data-i18n="rsWidthShort">Largeur</span></label>
+                <label><input type="radio" name="resizeMode" value="height"> <span data-i18n="rsHeightShort">Hauteur</span></label>
+                <label><input type="radio" name="resizeMode" value="percent"> <span>%</span></label>
+              </div>
+              <div class="quick-chips" id="quickSizeChips" hidden>
+                <button type="button" class="qchip num" data-resize-px="1920">1920 px</button>
+                <button type="button" class="qchip num" data-resize-px="1600">1600 px</button>
+                <button type="button" class="qchip num" data-resize-px="1280">1280 px</button>
+                <button type="button" class="qchip num" data-resize-px="1080">1080 px</button>
+                <button type="button" class="qchip num" data-resize-px="800">800 px</button>
+              </div>
+              <div class="quick-chips" id="quickPctChips" hidden>
+                <button type="button" class="qchip num" data-resize-pct="25">25 %</button>
+                <button type="button" class="qchip num" data-resize-pct="50">50 %</button>
+                <button type="button" class="qchip num" data-resize-pct="75">75 %</button>
+              </div>
+              <div class="row2">
+                <div class="field" id="grp-rw">
+                  <label for="f-resizeW" data-i18n="width">Largeur (px)</label>
+                  <input type="number" id="f-resizeW" name="resizeW" min="1" step="1" value="1920">
+                </div>
+                <div class="field" id="grp-rh">
+                  <label for="f-resizeH" data-i18n="height">Hauteur (px)</label>
+                  <input type="number" id="f-resizeH" name="resizeH" min="1" step="1" value="1080">
+                </div>
+              </div>
+              <div class="field" id="grp-rp">
+                <label for="f-resizePct" data-i18n="percent">Échelle (%)</label>
+                <input type="number" id="f-resizePct" name="resizePct" min="1" max="1000" step="1" value="50">
+              </div>
+              <label class="check" id="grp-noup"><input type="checkbox" name="noUpscale" checked> <span data-i18n="noUpscale">Ne jamais agrandir</span></label>
+            </div>
+
+            <!-- Éditeur : Renommage -->
+            <div id="ed-rename" class="ed-section" hidden>
+              <div id="grp-rename">
+                <div class="field">
+                  <label for="f-renamePattern" data-i18n="pattern">Motif</label>
+                  <div class="quick-chips" id="quickRenameChips">
+                    <button type="button" class="qchip" data-rename-pat="photo_{n:3}">photo_{n:3}</button>
+                    <button type="button" class="qchip" data-rename-pat="{nom}_web">{nom}_web</button>
+                    <button type="button" class="qchip" data-rename-pat="{date}_{n:2}">{date}_{n:2}</button>
+                  </div>
+                  <input type="text" id="f-renamePattern" name="renamePattern" value="{nom}" spellcheck="false">
+                </div>
+                <div class="field">
+                  <label for="f-renameStart" data-i18n="startAt">Compteur à partir de</label>
+                  <input type="number" id="f-renameStart" name="renameStart" min="0" step="1" value="1">
+                </div>
+                <label class="check"><input type="checkbox" name="renameLower"> <span data-i18n="renameLower">Minuscules</span></label>
+                <label class="check"><input type="checkbox" name="renameSanitize"> <span data-i18n="renameSanitize">Supprimer accents et espaces</span></label>
+                <p class="muted small" data-i18n="tokensHelp">Jetons : {nom} nom d'origine · {n} compteur ({n:3} → 001) · {date} · {heure} · {l} largeur · {h} hauteur · {ext} extension</p>
+                <p class="small"><span data-i18n="example">Exemple :</span> <code id="renameExample"></code></p>
+              </div>
+            </div>
+
+            <!-- Éditeur : Signature / filigrane -->
+            <div id="ed-sig" class="ed-section" hidden>
+              <div id="grp-sig">
+                <div class="segmented">
+                  <label><input type="radio" name="sigMode" value="overlay" checked> <span data-i18n="sigModeOverlay">Superposée sur l'image</span></label>
+                  <label><input type="radio" name="sigMode" value="band"> <span data-i18n="sigModeBand">Bandeau ajouté</span></label>
+                </div>
+
+                <fieldset class="sub">
+                  <legend><label class="check"><input type="checkbox" name="sigTextOn" checked> <span data-i18n="sigText">Texte</span></label></legend>
+                  <div id="grp-sigtext">
+                    <div class="field">
+                      <input type="text" name="sigText" value="© " data-i18n-placeholder="sigTextPh" placeholder="© Votre nom 2026">
+                    </div>
+                    <div class="row2">
+                      <div class="field">
+                        <label for="f-sigFont" data-i18n="font">Police</label>
+                        <select id="f-sigFont" name="sigFont">
+                          <option value="Arial, Helvetica, sans-serif">Arial</option>
+                          <option value="Verdana, Geneva, sans-serif">Verdana</option>
+                          <option value="'Segoe UI', Tahoma, sans-serif">Segoe UI</option>
+                          <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+                          <option value="Georgia, serif">Georgia</option>
+                          <option value="'Times New Roman', Times, serif">Times New Roman</option>
+                          <option value="'Courier New', Courier, monospace">Courier New</option>
+                          <option value="Impact, 'Arial Black', sans-serif">Impact</option>
+                        </select>
+                      </div>
+                      <div class="field inline">
+                        <label for="f-sigColor" data-i18n="textColor">Couleur</label>
+                        <input type="color" id="f-sigColor" name="sigColor" value="#ffffff">
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label for="f-sigSize"><span data-i18n="textSize">Taille du texte (% largeur)</span> : <output id="o-sigSize" class="num">4</output></label>
+                      <input type="range" id="f-sigSize" name="sigSize" min="1" max="20" step="0.5" value="4">
+                    </div>
+                    <div class="row wrap">
+                      <label class="check"><input type="checkbox" name="sigBold" checked> <span data-i18n="bold">Gras</span></label>
+                      <label class="check"><input type="checkbox" name="sigShadow" checked> <span data-i18n="shadow">Ombre</span></label>
+                      <label class="check"><input type="checkbox" name="sigOutline"> <span data-i18n="outline">Contour</span></label>
+                      <input type="color" name="sigOutlineColor" value="#000000" aria-label="outline color">
+                    </div>
+                  </div>
+                </fieldset>
+
+                <fieldset class="sub">
+                  <legend><label class="check"><input type="checkbox" name="sigLogoOn"> <span data-i18n="sigLogo">Logo</span></label></legend>
+                  <div id="grp-siglogo">
+                    <div class="row">
+                      <label class="btn small">
+                        <input type="file" id="logoInput" accept="image/png,image/svg+xml,image/webp,image/jpeg,image/gif" hidden>
+                        <span data-i18n="chooseLogo">Choisir un logo (PNG, SVG…)</span>
+                      </label>
+                      <img id="logoThumb" class="logo-thumb checker" alt="" hidden>
+                      <button type="button" id="logoRemove" class="btn ghost small" data-i18n="removeLogo" hidden>Retirer</button>
+                    </div>
+                    <div class="field">
+                      <label for="f-sigLogoSize"><span data-i18n="logoSize">Taille du logo (% largeur)</span> : <output id="o-sigLogoSize" class="num">15</output></label>
+                      <input type="range" id="f-sigLogoSize" name="sigLogoSize" min="2" max="60" step="1" value="15">
+                    </div>
+                  </div>
+                </fieldset>
+
+                <div id="grp-overlay">
+                  <div class="row2">
+                    <div class="field">
+                      <span class="label" data-i18n="position">Position</span>
+                      <div class="pos-grid" role="radiogroup">
+                        <label><input type="radio" name="sigPos" value="tl"><span></span></label>
+                        <label><input type="radio" name="sigPos" value="tc"><span></span></label>
+                        <label><input type="radio" name="sigPos" value="tr"><span></span></label>
+                        <label><input type="radio" name="sigPos" value="ml"><span></span></label>
+                        <label><input type="radio" name="sigPos" value="mc"><span></span></label>
+                        <label><input type="radio" name="sigPos" value="mr"><span></span></label>
+                        <label><input type="radio" name="sigPos" value="bl"><span></span></label>
+                        <label><input type="radio" name="sigPos" value="bc"><span></span></label>
+                        <label><input type="radio" name="sigPos" value="br" checked><span></span></label>
+                      </div>
+                    </div>
+                    <div>
+                      <div class="field">
+                        <label for="f-sigMargin"><span data-i18n="margin">Marge (%)</span> : <output id="o-sigMargin" class="num">2</output></label>
+                        <input type="range" id="f-sigMargin" name="sigMargin" min="0" max="20" step="0.5" value="2">
+                      </div>
+                    </div>
+                  </div>
+                  <label class="check"><input type="checkbox" name="sigTile"> <span data-i18n="tile">Répéter en mosaïque diagonale (anti-copie)</span></label>
+                </div>
+
+                <div id="grp-band">
+                  <div class="row2">
+                    <div class="field">
+                      <label for="f-bandPos" data-i18n="bandPos">Bandeau</label>
+                      <select id="f-bandPos" name="bandPos">
+                        <option value="bottom" data-i18n="bottom">En bas</option>
+                        <option value="top" data-i18n="top">En haut</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="f-bandAlign" data-i18n="align">Alignement</label>
+                      <select id="f-bandAlign" name="bandAlign">
+                        <option value="right" data-i18n="right">Droite</option>
+                        <option value="center" data-i18n="center">Centre</option>
+                        <option value="left" data-i18n="left">Gauche</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="row2">
+                    <div class="field">
+                      <label for="f-bandSize"><span data-i18n="bandSize">Hauteur du bandeau (% image)</span> : <output id="o-bandSize" class="num">8</output></label>
+                      <input type="range" id="f-bandSize" name="bandSize" min="2" max="40" step="0.5" value="8">
+                    </div>
+                    <div class="field inline">
+                      <label for="f-bandColor" data-i18n="bandColor">Couleur du bandeau</label>
+                      <input type="color" id="f-bandColor" name="bandColor" value="#111111">
+                    </div>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="f-sigOpacity"><span data-i18n="opacity">Opacité (%)</span> : <output id="o-sigOpacity" class="num">70</output></label>
+                  <input type="range" id="f-sigOpacity" name="sigOpacity" min="5" max="100" step="1" value="70">
+                </div>
+              </div>
+            </div>
+
+            <!-- Éditeur : Performance -->
+            <div id="ed-perf" class="ed-section" hidden>
+              <div class="field">
+                <label for="f-workers"><span data-i18n="workers">Traitements en parallèle</span> : <output id="o-workers" class="num">4</output></label>
+                <input type="range" id="f-workers" name="workers" min="1" max="32" step="1" value="4">
+                <small class="muted" id="workersHint"></small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Sortie & lancement -->
         <div class="card run">
           <h2 data-i18n="secOutput">Sortie</h2>
           <div class="segmented">
@@ -115,254 +410,6 @@
           </div>
           <div id="runMsg" class="note" hidden></div>
         </div>
-
-        <!-- Préréglages -->
-        <details class="panel" open>
-          <summary data-i18n="secPresets">Préréglages</summary>
-          <div class="field">
-            <select id="presetSelect" aria-label="Préréglages"></select>
-          </div>
-          <div class="row wrap">
-            <button type="button" class="btn small" id="presetLoad" data-i18n="presetLoad">Appliquer</button>
-            <button type="button" class="btn small" id="presetSave" data-i18n="presetSave">Enregistrer…</button>
-            <button type="button" class="btn ghost small" id="presetDelete" data-i18n="presetDelete">Supprimer</button>
-            <button type="button" class="btn ghost small" id="presetReset" data-i18n="presetReset">Réinitialiser</button>
-          </div>
-        </details>
-
-        <!-- Format -->
-        <details class="panel" open>
-          <summary data-i18n="secFormat">Format et compression</summary>
-          <div class="field">
-            <label for="f-format" data-i18n="format">Format de sortie</label>
-            <select id="f-format" name="format">
-              <option value="same" data-i18n="fmtSame">Identique à l'original</option>
-              <option value="image/jpeg">JPEG</option>
-              <option value="image/png">PNG</option>
-              <option value="image/webp">WebP</option>
-            </select>
-          </div>
-          <div class="field" id="grp-quality">
-            <label for="f-quality"><span data-i18n="quality">Qualité</span> : <output id="o-quality">82</output></label>
-            <input type="range" id="f-quality" name="quality" min="1" max="100" value="82">
-          </div>
-          <div class="field" id="grp-target">
-            <label for="f-targetKB" data-i18n="targetKB">Poids max (Ko, optionnel)</label>
-            <input type="number" id="f-targetKB" name="targetKB" min="0" step="10" value="0">
-            <small class="muted" data-i18n="targetHint">La qualité est réduite automatiquement pour passer sous ce poids (JPEG/WebP). 0 = désactivé.</small>
-          </div>
-          <div class="field inline">
-            <label for="f-bg" data-i18n="bgColor">Fond (transparence → JPEG)</label>
-            <input type="color" id="f-bg" name="bg" value="#ffffff">
-          </div>
-          <small id="pngNote" class="muted" data-i18n="pngNote" hidden>PNG : compression sans perte, la qualité ne s'applique pas.</small>
-        </details>
-
-        <!-- Redimensionnement -->
-        <details class="panel" open>
-          <summary data-i18n="secResize">Redimensionnement</summary>
-          <div class="field">
-            <label for="f-resizeMode" data-i18n="resizeMode">Mode</label>
-            <select id="f-resizeMode" name="resizeMode">
-              <option value="none" data-i18n="rsNone">Aucun</option>
-              <option value="width" data-i18n="rsWidth">Largeur fixe</option>
-              <option value="height" data-i18n="rsHeight">Hauteur fixe</option>
-              <option value="fit" data-i18n="rsFit">Tenir dans un cadre (L × H max)</option>
-              <option value="percent" data-i18n="rsPercent">Pourcentage</option>
-            </select>
-          </div>
-          <div class="row2">
-            <div class="field" id="grp-rw">
-              <label for="f-resizeW" data-i18n="width">Largeur (px)</label>
-              <input type="number" id="f-resizeW" name="resizeW" min="1" step="1" value="1920">
-            </div>
-            <div class="field" id="grp-rh">
-              <label for="f-resizeH" data-i18n="height">Hauteur (px)</label>
-              <input type="number" id="f-resizeH" name="resizeH" min="1" step="1" value="1080">
-            </div>
-          </div>
-          <div class="field" id="grp-rp">
-            <label for="f-resizePct" data-i18n="percent">Échelle (%)</label>
-            <input type="number" id="f-resizePct" name="resizePct" min="1" max="1000" step="1" value="50">
-          </div>
-          <label class="check" id="grp-noup"><input type="checkbox" name="noUpscale" checked> <span data-i18n="noUpscale">Ne jamais agrandir</span></label>
-        </details>
-
-        <!-- Agrandissement IA (WebSR — progressif et optionnel) -->
-        <details class="panel" id="panelAi">
-          <summary data-i18n="secAi">Agrandissement IA (×2)</summary>
-          <label class="check"><input type="checkbox" id="f-aiUpscale" name="aiUpscale"> <span data-i18n="aiUpscaleOn">Activer l'agrandissement IA ×2 (WebSR)</span></label>
-          <p id="aiBackendInfo" class="note small" data-i18n="aiStatusChecking">Détection du GPU…</p>
-          <p class="muted small" data-i18n="aiHint">Améliore la netteté lors d'un agrandissement (×2 par défaut si aucun redimensionnement n'est actif ; ignoré automatiquement si l'image est réduite).</p>
-        </details>
-
-        <!-- Anonymisation -->
-        <details class="panel" open>
-          <summary data-i18n="secAnon">Anonymisation</summary>
-          <label class="check"><input type="checkbox" name="anonymize" checked> <span data-i18n="anonToggle">Anonymiser les images (supprimer les métadonnées)</span></label>
-          <p id="anonOnNote" class="note ok" data-i18n="anonText">Activée : toutes les métadonnées (EXIF, GPS, appareil photo, dates, XMP, IPTC, miniatures) sont supprimées lors du ré-encodage. L'orientation de la photo est appliquée avant la suppression.</p>
-          <p id="anonOffNote" class="note warn" data-i18n="anonOffText" hidden>Désactivée : les métadonnées d'origine (EXIF, GPS, appareil photo, dates, XMP, IPTC, profil ICC…) sont conservées dans les images traitées.</p>
-          <p class="muted small" data-i18n="anonTip">Pour masquer aussi les noms de fichiers, activez le renommage (ex. photo_{n:3}).</p>
-        </details>
-
-        <!-- Renommage -->
-        <details class="panel">
-          <summary data-i18n="secRename">Renommage</summary>
-          <label class="check"><input type="checkbox" name="renameOn"> <span data-i18n="renameOn">Renommer les fichiers</span></label>
-          <div id="grp-rename">
-            <div class="field">
-              <label for="f-renamePattern" data-i18n="pattern">Motif</label>
-              <input type="text" id="f-renamePattern" name="renamePattern" value="{nom}" spellcheck="false">
-            </div>
-            <div class="field">
-              <label for="f-renameStart" data-i18n="startAt">Compteur à partir de</label>
-              <input type="number" id="f-renameStart" name="renameStart" min="0" step="1" value="1">
-            </div>
-            <label class="check"><input type="checkbox" name="renameLower"> <span data-i18n="renameLower">Minuscules</span></label>
-            <label class="check"><input type="checkbox" name="renameSanitize"> <span data-i18n="renameSanitize">Supprimer accents et espaces</span></label>
-            <p class="muted small" data-i18n="tokensHelp">Jetons : {nom} nom d'origine · {n} compteur ({n:3} → 001) · {date} · {heure} · {l} largeur · {h} hauteur · {ext} extension</p>
-            <p class="small"><span data-i18n="example">Exemple :</span> <code id="renameExample"></code></p>
-          </div>
-        </details>
-
-        <!-- Signature -->
-        <details class="panel">
-          <summary data-i18n="secSig">Signature / filigrane</summary>
-          <label class="check"><input type="checkbox" name="sigOn"> <span data-i18n="sigOn">Ajouter une signature</span></label>
-          <div id="grp-sig">
-            <div class="segmented">
-              <label><input type="radio" name="sigMode" value="overlay" checked> <span data-i18n="sigModeOverlay">Superposée sur l'image</span></label>
-              <label><input type="radio" name="sigMode" value="band"> <span data-i18n="sigModeBand">Bandeau ajouté</span></label>
-            </div>
-
-            <fieldset class="sub">
-              <legend><label class="check"><input type="checkbox" name="sigTextOn" checked> <span data-i18n="sigText">Texte</span></label></legend>
-              <div id="grp-sigtext">
-                <div class="field">
-                  <input type="text" name="sigText" value="© " data-i18n-placeholder="sigTextPh" placeholder="© Votre nom 2026">
-                </div>
-                <div class="row2">
-                  <div class="field">
-                    <label for="f-sigFont" data-i18n="font">Police</label>
-                    <select id="f-sigFont" name="sigFont">
-                      <option value="Arial, Helvetica, sans-serif">Arial</option>
-                      <option value="Verdana, Geneva, sans-serif">Verdana</option>
-                      <option value="'Segoe UI', Tahoma, sans-serif">Segoe UI</option>
-                      <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                      <option value="Georgia, serif">Georgia</option>
-                      <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                      <option value="'Courier New', Courier, monospace">Courier New</option>
-                      <option value="Impact, 'Arial Black', sans-serif">Impact</option>
-                    </select>
-                  </div>
-                  <div class="field inline">
-                    <label for="f-sigColor" data-i18n="textColor">Couleur</label>
-                    <input type="color" id="f-sigColor" name="sigColor" value="#ffffff">
-                  </div>
-                </div>
-                <div class="field">
-                  <label for="f-sigSize"><span data-i18n="textSize">Taille du texte (% largeur)</span> : <output id="o-sigSize">4</output></label>
-                  <input type="range" id="f-sigSize" name="sigSize" min="1" max="20" step="0.5" value="4">
-                </div>
-                <div class="row wrap">
-                  <label class="check"><input type="checkbox" name="sigBold" checked> <span data-i18n="bold">Gras</span></label>
-                  <label class="check"><input type="checkbox" name="sigShadow" checked> <span data-i18n="shadow">Ombre</span></label>
-                  <label class="check"><input type="checkbox" name="sigOutline"> <span data-i18n="outline">Contour</span></label>
-                  <input type="color" name="sigOutlineColor" value="#000000" aria-label="outline color">
-                </div>
-              </div>
-            </fieldset>
-
-            <fieldset class="sub">
-              <legend><label class="check"><input type="checkbox" name="sigLogoOn"> <span data-i18n="sigLogo">Logo</span></label></legend>
-              <div id="grp-siglogo">
-                <div class="row">
-                  <label class="btn small">
-                    <input type="file" id="logoInput" accept="image/png,image/svg+xml,image/webp,image/jpeg,image/gif" hidden>
-                    <span data-i18n="chooseLogo">Choisir un logo (PNG, SVG…)</span>
-                  </label>
-                  <img id="logoThumb" class="logo-thumb checker" alt="" hidden>
-                  <button type="button" id="logoRemove" class="btn ghost small" data-i18n="removeLogo" hidden>Retirer</button>
-                </div>
-                <div class="field">
-                  <label for="f-sigLogoSize"><span data-i18n="logoSize">Taille du logo (% largeur)</span> : <output id="o-sigLogoSize">15</output></label>
-                  <input type="range" id="f-sigLogoSize" name="sigLogoSize" min="2" max="60" step="1" value="15">
-                </div>
-              </div>
-            </fieldset>
-
-            <div id="grp-overlay">
-              <div class="row2">
-                <div class="field">
-                  <span class="label" data-i18n="position">Position</span>
-                  <div class="pos-grid" role="radiogroup">
-                    <label><input type="radio" name="sigPos" value="tl"><span></span></label>
-                    <label><input type="radio" name="sigPos" value="tc"><span></span></label>
-                    <label><input type="radio" name="sigPos" value="tr"><span></span></label>
-                    <label><input type="radio" name="sigPos" value="ml"><span></span></label>
-                    <label><input type="radio" name="sigPos" value="mc"><span></span></label>
-                    <label><input type="radio" name="sigPos" value="mr"><span></span></label>
-                    <label><input type="radio" name="sigPos" value="bl"><span></span></label>
-                    <label><input type="radio" name="sigPos" value="bc"><span></span></label>
-                    <label><input type="radio" name="sigPos" value="br" checked><span></span></label>
-                  </div>
-                </div>
-                <div>
-                  <div class="field">
-                    <label for="f-sigMargin"><span data-i18n="margin">Marge (%)</span> : <output id="o-sigMargin">2</output></label>
-                    <input type="range" id="f-sigMargin" name="sigMargin" min="0" max="20" step="0.5" value="2">
-                  </div>
-                </div>
-              </div>
-              <label class="check"><input type="checkbox" name="sigTile"> <span data-i18n="tile">Répéter en mosaïque diagonale (anti-copie)</span></label>
-            </div>
-
-            <div id="grp-band">
-              <div class="row2">
-                <div class="field">
-                  <label for="f-bandPos" data-i18n="bandPos">Bandeau</label>
-                  <select id="f-bandPos" name="bandPos">
-                    <option value="bottom" data-i18n="bottom">En bas</option>
-                    <option value="top" data-i18n="top">En haut</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="f-bandAlign" data-i18n="align">Alignement</label>
-                  <select id="f-bandAlign" name="bandAlign">
-                    <option value="right" data-i18n="right">Droite</option>
-                    <option value="center" data-i18n="center">Centre</option>
-                    <option value="left" data-i18n="left">Gauche</option>
-                  </select>
-                </div>
-              </div>
-              <div class="row2">
-                <div class="field">
-                  <label for="f-bandSize"><span data-i18n="bandSize">Hauteur du bandeau (% image)</span> : <output id="o-bandSize">8</output></label>
-                  <input type="range" id="f-bandSize" name="bandSize" min="2" max="40" step="0.5" value="8">
-                </div>
-                <div class="field inline">
-                  <label for="f-bandColor" data-i18n="bandColor">Couleur du bandeau</label>
-                  <input type="color" id="f-bandColor" name="bandColor" value="#111111">
-                </div>
-              </div>
-            </div>
-
-            <div class="field">
-              <label for="f-sigOpacity"><span data-i18n="opacity">Opacité (%)</span> : <output id="o-sigOpacity">70</output></label>
-              <input type="range" id="f-sigOpacity" name="sigOpacity" min="5" max="100" step="1" value="70">
-            </div>
-          </div>
-        </details>
-
-        <!-- Performance -->
-        <details class="panel">
-          <summary data-i18n="secPerf">Performance</summary>
-          <div class="field">
-            <label for="f-workers"><span data-i18n="workers">Traitements en parallèle</span> : <output id="o-workers">4</output></label>
-            <input type="range" id="f-workers" name="workers" min="1" max="32" step="1" value="4">
-            <small class="muted" id="workersHint"></small>
-          </div>
-        </details>
 
       </form>
     </aside>

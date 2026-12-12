@@ -16,6 +16,7 @@
   --danger: #f46a6a;
   --radius: 10px;
   --font: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: dark;
 }
 
@@ -34,6 +35,7 @@ h2 { font-size: 15px; }
 code { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; font-family: Consolas, "Courier New", monospace; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
+.num { font-variant-numeric: tabular-nums; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* ---------- Barre du haut ---------- */
@@ -55,8 +57,8 @@ code { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; font-fa
 
 /* ---------- Mise en page ---------- */
 .layout {
-  display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 18px;
-  padding: 18px 20px; max-width: 1600px; margin: 0 auto;
+  display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 18px;
+  padding: 18px 20px; max-width: 1600px; margin: 0 auto; align-items: start;
 }
 @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
 .col-left, .col-right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
@@ -67,6 +69,8 @@ code { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; font-fa
 }
 .card { padding: 14px; }
 .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.card-head.tight { justify-content: space-between; margin-bottom: 8px; }
+.card-head.tight .muted { flex: none; }
 .card-head h2 { flex: none; }
 .card-head .muted { flex: 1; }
 
@@ -142,20 +146,91 @@ code { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; font-fa
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---------- Panneaux de réglages ---------- */
-.panel > summary {
-  padding: 11px 14px; cursor: pointer; font-weight: 600; list-style: none; position: relative; user-select: none;
+/* ---------- Recettes & Pipeline actif ---------- */
+.recipes-card, .pipeline-card { display: flex; flex-direction: column; gap: 10px; }
+
+.recipe-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
 }
-.panel > summary::-webkit-details-marker { display: none; }
-.panel > summary::after {
-  content: ""; position: absolute; right: 16px; top: 50%; width: 7px; height: 7px; margin-top: -5px;
-  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s;
+.recipe-card {
+  text-align: left; padding: 9px 11px; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+  cursor: pointer; display: flex; flex-direction: column; gap: 3px; font: inherit;
+  transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out), transform 120ms var(--ease-out);
 }
-.panel[open] > summary::after { transform: rotate(-135deg); margin-top: -1px; }
-.panel[open] > summary { border-bottom: 1px solid var(--border); }
-.panel > :not(summary) { margin-left: 14px; margin-right: 14px; }
-.panel > :last-child { margin-bottom: 14px; }
-.panel > summary + * { margin-top: 12px; }
+@media (hover: hover) and (pointer: fine) {
+  .recipe-card:hover { border-color: rgba(79, 140, 255, .55); background: #232a35; }
+}
+.recipe-card:active { transform: scale(0.98); }
+.recipe-card:focus-visible { outline: 2px solid rgba(79, 140, 255, .6); outline-offset: 2px; }
+.recipe-card[aria-pressed="true"] {
+  border-color: var(--accent); background: rgba(79, 140, 255, .15);
+  box-shadow: 0 0 0 1px rgba(79, 140, 255, .28) inset;
+}
+.recipe-name {
+  font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.recipe-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+.recipe-spec { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.preset-bar {
+  display: flex; align-items: center; gap: 6px; padding-top: 2px;
+}
+.preset-bar select { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12px; }
+
+.pipe-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pipe-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 7px;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+  font: inherit; font-size: 12px; cursor: pointer;
+  transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pipe-chip:hover:not(:disabled) { border-color: rgba(79, 140, 255, .6); }
+}
+.pipe-chip:active:not(:disabled) { transform: scale(0.97); }
+.pipe-chip:focus-visible { outline: 2px solid rgba(79, 140, 255, .6); outline-offset: 2px; }
+.pipe-chip:disabled { opacity: .45; cursor: not-allowed; }
+.pipe-chip.off { color: var(--muted); border-style: dashed; background: transparent; }
+.pipe-chip.subtle { color: var(--muted); background: transparent; }
+.pipe-chip[aria-expanded="true"] {
+  border-color: var(--accent); background: rgba(79, 140, 255, .16); color: #fff;
+}
+.pipe-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+.pipe-chip.off .pipe-dot { background: var(--muted); opacity: .45; }
+
+.pipe-editor {
+  border-top: 1px solid var(--border); padding-top: 10px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.pipe-editor-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.pipe-editor-title {
+  font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+}
+.pipe-editor-actions { display: flex; align-items: center; gap: 4px; }
+.ed-section { display: flex; flex-direction: column; gap: 8px; }
+.ed-section .field { margin-bottom: 4px; }
+
+.quick-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 4px; }
+.qchip {
+  padding: 4px 9px; border-radius: 99px; border: 1px solid var(--border);
+  background: var(--panel-2); color: var(--text); font: inherit; font-size: 11.5px; cursor: pointer;
+  transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out), transform 120ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .qchip:hover { border-color: rgba(79, 140, 255, .6); }
+}
+.qchip:active { transform: scale(0.97); }
+.qchip[aria-pressed="true"] {
+  background: rgba(79, 140, 255, .18); border-color: var(--accent); color: #fff; font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recipe-card, .pipe-chip, .qchip, .btn { transition: none; }
+}
 
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
 .field.inline { flex-direction: row; align-items: center; justify-content: space-between; }
